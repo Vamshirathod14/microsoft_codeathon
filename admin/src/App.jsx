@@ -31,7 +31,7 @@ const App = () => {
     email: '',
     password: '',
     confirmPassword: '',
-    secretKey: ''
+    secretKey: 'ADMIN_SECRET_123' // Default value to help users
   });
 
   // Dashboard data
@@ -84,7 +84,11 @@ const App = () => {
     setMessage('');
     
     try {
-      const response = await axios.post(`${API_BASE_URL}/admin/login`, loginData);
+      const response = await axios.post(`${API_BASE_URL}/admin/login`, {
+        email: loginData.email,
+        password: loginData.password
+      });
+      
       localStorage.setItem('admin_token', response.data.access_token);
       setAdminData({
         id: response.data.admin_id,
@@ -94,7 +98,16 @@ const App = () => {
       setMessage('Login successful!');
       loadDashboardData();
     } catch (error) {
-      setMessage(error.response?.data?.error || 'Login failed');
+      console.error('Login error:', error);
+      if (error.response?.data?.error) {
+        setMessage(error.response.data.error);
+      } else if (error.response?.status === 401) {
+        setMessage('Invalid email or password');
+      } else if (error.response?.status === 400) {
+        setMessage('Please fill in all fields');
+      } else {
+        setMessage('Login failed. Please try again.');
+      }
     } finally {
       setLoading(false);
     }
@@ -105,14 +118,34 @@ const App = () => {
     setLoading(true);
     setMessage('');
     
+    // Validation
+    if (!registerData.name || !registerData.email || !registerData.password || !registerData.confirmPassword || !registerData.secretKey) {
+      setMessage('All fields are required');
+      setLoading(false);
+      return;
+    }
+    
     if (registerData.password !== registerData.confirmPassword) {
       setMessage('Passwords do not match');
       setLoading(false);
       return;
     }
     
+    if (registerData.secretKey !== 'ADMIN_SECRET_123') {
+      setMessage('Invalid secret key. Use: ADMIN_SECRET_123');
+      setLoading(false);
+      return;
+    }
+    
     try {
-      await axios.post(`${API_BASE_URL}/admin/register`, registerData);
+      // Send data with correct field names (secret_key instead of secretKey)
+      const response = await axios.post(`${API_BASE_URL}/admin/register`, {
+        name: registerData.name,
+        email: registerData.email,
+        password: registerData.password,
+        secret_key: registerData.secretKey // Correct field name
+      });
+      
       setMessage('Registration successful! Please login.');
       setIsRegistering(false);
       setLoginData({
@@ -120,7 +153,16 @@ const App = () => {
         password: ''
       });
     } catch (error) {
-      setMessage(error.response?.data?.error || 'Registration failed');
+      console.error('Registration error:', error);
+      if (error.response?.data?.error) {
+        setMessage(error.response.data.error);
+      } else if (error.response?.status === 400) {
+        setMessage('Invalid data or admin already exists');
+      } else if (error.response?.status === 401) {
+        setMessage('Invalid secret key');
+      } else {
+        setMessage('Registration failed. Please try again.');
+      }
     } finally {
       setLoading(false);
     }
@@ -146,6 +188,10 @@ const App = () => {
       setActiveTab('dashboard');
     } catch (error) {
       console.error('Failed to load dashboard data:', error);
+      if (error.response?.status === 401 || error.response?.status === 403) {
+        setMessage('Session expired. Please login again.');
+        handleLogout();
+      }
     }
   };
 
@@ -156,6 +202,7 @@ const App = () => {
       setActiveTab('analytics');
     } catch (error) {
       console.error('Failed to load analytics:', error);
+      setMessage('Failed to load analytics');
     }
   };
 
@@ -199,6 +246,7 @@ const App = () => {
       const questionsRes = await axios.get(`${API_BASE_URL}/admin/questions`);
       setQuestions(questionsRes.data.questions);
     } catch (error) {
+      console.error('Add question error:', error);
       setMessage(error.response?.data?.error || 'Failed to add question');
     } finally {
       setLoading(false);
@@ -218,6 +266,7 @@ const App = () => {
       const questionsRes = await axios.get(`${API_BASE_URL}/admin/questions`);
       setQuestions(questionsRes.data.questions);
     } catch (error) {
+      console.error('Delete question error:', error);
       setMessage(error.response?.data?.error || 'Failed to delete question');
     }
   };
@@ -227,6 +276,7 @@ const App = () => {
       await axios.put(`${API_BASE_URL}/admin/config/thresholds`, { thresholds });
       setMessage('Thresholds updated successfully');
     } catch (error) {
+      console.error('Update thresholds error:', error);
       setMessage(error.response?.data?.error || 'Failed to update thresholds');
     }
   };
@@ -236,6 +286,7 @@ const App = () => {
       await axios.put(`${API_BASE_URL}/admin/config/settings`, { settings });
       setMessage('Settings updated successfully');
     } catch (error) {
+      console.error('Update settings error:', error);
       setMessage(error.response?.data?.error || 'Failed to update settings');
     }
   };
@@ -264,6 +315,7 @@ const App = () => {
       const benchmarksRes = await axios.get(`${API_BASE_URL}/admin/config/benchmarks`);
       setBenchmarks(benchmarksRes.data.benchmarks);
     } catch (error) {
+      console.error('Add benchmark error:', error);
       setMessage(error.response?.data?.error || 'Failed to add benchmark');
     }
   };
@@ -279,6 +331,7 @@ const App = () => {
       const benchmarksRes = await axios.get(`${API_BASE_URL}/admin/config/benchmarks`);
       setBenchmarks(benchmarksRes.data.benchmarks);
     } catch (error) {
+      console.error('Delete benchmark error:', error);
       setMessage(error.response?.data?.error || 'Failed to delete benchmark');
     }
   };
@@ -304,6 +357,7 @@ const App = () => {
       setMessage('Candidate interview reset successfully');
       loadDashboardData();
     } catch (error) {
+      console.error('Reset candidate error:', error);
       setMessage(error.response?.data?.error || 'Failed to reset candidate');
     }
   };
@@ -314,6 +368,48 @@ const App = () => {
     setAdminData(null);
     setMessage('');
   };
+
+  // Test backend connection
+  const testBackendConnection = async () => {
+    try {
+      const response = await axios.get(`${API_BASE_URL}/health`);
+      console.log('Backend health:', response.data);
+      return true;
+    } catch (error) {
+      console.error('Backend connection failed:', error);
+      return false;
+    }
+  };
+
+  // Test admin endpoints
+  const testAdminEndpoints = async () => {
+    try {
+      const response = await axios.get(`${API_BASE_URL}/admin/check`);
+      console.log('Admin check:', response.data);
+      return response.data;
+    } catch (error) {
+      console.error('Admin check failed:', error);
+      return null;
+    }
+  };
+
+  // Check backend on component mount
+  useEffect(() => {
+    const checkBackend = async () => {
+      const isBackendUp = await testBackendConnection();
+      if (!isBackendUp) {
+        setMessage('Backend server is not running. Please start the backend on port 5000.');
+      } else {
+        const adminStatus = await testAdminEndpoints();
+        if (adminStatus) {
+          console.log(`Total admins: ${adminStatus.total_admins}`);
+          console.log(`Default admin exists: ${adminStatus.has_default_admin}`);
+        }
+      }
+    };
+    
+    checkBackend();
+  }, []);
 
   // Authentication Forms
   if (!isAuthenticated) {
@@ -342,7 +438,7 @@ const App = () => {
           {isRegistering ? (
             <form className="admin-auth-form" onSubmit={handleAdminRegister}>
               <div className="form-group">
-                <label>Full Name</label>
+                <label>Full Name *</label>
                 <input
                   type="text"
                   placeholder="Admin Name"
@@ -353,7 +449,7 @@ const App = () => {
               </div>
               
               <div className="form-group">
-                <label>Email Address</label>
+                <label>Email Address *</label>
                 <input
                   type="email"
                   placeholder="admin@example.com"
@@ -364,7 +460,7 @@ const App = () => {
               </div>
               
               <div className="form-group">
-                <label>Password</label>
+                <label>Password *</label>
                 <input
                   type="password"
                   placeholder="••••••••"
@@ -375,7 +471,7 @@ const App = () => {
               </div>
               
               <div className="form-group">
-                <label>Confirm Password</label>
+                <label>Confirm Password *</label>
                 <input
                   type="password"
                   placeholder="••••••••"
@@ -386,7 +482,7 @@ const App = () => {
               </div>
               
               <div className="form-group">
-                <label>Secret Key</label>
+                <label>Secret Key *</label>
                 <input
                   type="password"
                   placeholder="Enter admin secret key"
@@ -400,11 +496,16 @@ const App = () => {
               <button type="submit" className="admin-auth-button" disabled={loading}>
                 {loading ? 'Creating Admin Account...' : 'Register Admin'}
               </button>
+              
+              <div className="auth-note">
+                <p><strong>Note:</strong> Already have an account? <button type="button" className="text-link" onClick={() => setIsRegistering(false)}>Login here</button></p>
+                <p><strong>Default Admin:</strong> admin@test.com / admin123</p>
+              </div>
             </form>
           ) : (
             <form className="admin-auth-form" onSubmit={handleAdminLogin}>
               <div className="form-group">
-                <label>Email Address</label>
+                <label>Email Address *</label>
                 <input
                   type="email"
                   placeholder="admin@example.com"
@@ -415,7 +516,7 @@ const App = () => {
               </div>
               
               <div className="form-group">
-                <label>Password</label>
+                <label>Password *</label>
                 <input
                   type="password"
                   placeholder="••••••••"
@@ -428,6 +529,11 @@ const App = () => {
               <button type="submit" className="admin-auth-button" disabled={loading}>
                 {loading ? 'Logging in...' : 'Login as Admin'}
               </button>
+              
+              <div className="auth-note">
+                <p><strong>Default Admin:</strong> admin@test.com / admin123</p>
+                <p>Don't have an account? <button type="button" className="text-link" onClick={() => setIsRegistering(true)}>Register here</button></p>
+              </div>
             </form>
           )}
           
